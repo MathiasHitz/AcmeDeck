@@ -64,10 +64,15 @@ Certificates from other tools can be taken over with one click.
 
 ![AcmeDeck: IIS bindings view with a certificate from another tool ready to be taken over](docs/screenshots/iis-bindings.png)
 
-**New certificate** – pick the site and host names; names Let's Encrypt would reject are
-excluded up front.
+**New certificate, checks** – before anything is requested: public DNS and a port 80 test
+through every address of each name. Here one name points to another server, where a NAS
+answers on port 80.
 
-![AcmeDeck: wizard for a new Let's Encrypt certificate, host name selection](docs/screenshots/new-certificate.png)
+![AcmeDeck: checks step of the new certificate wizard, one host name points to another server](docs/screenshots/new-certificate-checks.png)
+
+**New certificate, options** – validation method and key type (RSA or ECDSA).
+
+![AcmeDeck: options step of the new certificate wizard with validation method and key type](docs/screenshots/new-certificate-options.png)
 
 ## Requirements
 
