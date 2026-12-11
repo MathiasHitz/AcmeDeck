@@ -588,13 +588,14 @@ public sealed class MainViewModel : ObservableObject
                 return new RunOutcome(true, successMessage);
             }
             var errors = last.AllErrors.ToList();
-            return new RunOutcome(false, errors.Count > 0
+            return new RunOutcome(false, FailureHints.Append(errors.Count > 0
                 ? "win-acme reported: " + string.Join(" | ", errors)
-                : "win-acme recorded a failed run. See the output above.");
+                : "win-acme recorded a failed run. See the output above.", result.Output));
         }
+        // A first order that fails is not saved as a renewal, so the output is all there is
         return result.ExitCode == 0
-            ? new RunOutcome(false, "win-acme finished without recording a result. See the output above.", CheckLevel.Warning)
-            : new RunOutcome(false, $"win-acme exited with code {result.ExitCode}. See the output above.");
+            ? new RunOutcome(false, FailureHints.Append("win-acme finished without recording a result. See the output above.", result.Output), CheckLevel.Warning)
+            : new RunOutcome(false, FailureHints.Append($"win-acme exited with code {result.ExitCode}. See the output above.", result.Output));
     }
 
     internal static void OpenInExplorer(string? path)

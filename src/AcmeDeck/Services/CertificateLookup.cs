@@ -12,6 +12,8 @@ public sealed class CertificateDetails
     public required List<string> DnsNames { get; init; }
     public string? StoreName { get; init; }
     public string? FriendlyName { get; init; }
+    public string KeyText { get; init; } = "-";
+    public bool HasEcKey { get; init; }
 
     public int DaysLeft => (int)Math.Floor((NotAfter - DateTime.Now).TotalDays);
 
@@ -44,7 +46,30 @@ public sealed class CertificateDetails
             DnsNames = names,
             StoreName = storeName,
             FriendlyName = cert.FriendlyName,
+            KeyText = DescribeKey(cert, out var isEc),
+            HasEcKey = isEc,
         };
+    }
+
+    private static string DescribeKey(X509Certificate2 cert, out bool isEc)
+    {
+        isEc = false;
+        using (var rsa = cert.GetRSAPublicKey())
+        {
+            if (rsa != null)
+            {
+                return $"RSA {rsa.KeySize} bit";
+            }
+        }
+        using (var ec = cert.GetECDsaPublicKey())
+        {
+            if (ec != null)
+            {
+                isEc = true;
+                return $"ECDSA P-{ec.KeySize}";
+            }
+        }
+        return cert.PublicKey.Oid.FriendlyName ?? cert.PublicKey.Oid.Value ?? "-";
     }
 }
 

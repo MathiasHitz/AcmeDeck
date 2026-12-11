@@ -123,6 +123,8 @@ public sealed class CertificateItemViewModel : ObservableObject
     public string LastRunText => Renewal.LastEntry is { } e ? $"{e.Date:dd.MM.yyyy HH:mm} · {e.ResultText}" : "Never";
 
     public string ValidationText => PluginCatalog.NameOf(Renewal.ValidationPlugin);
+    public string KeyTypeText => Renewal.UsesEcKey ? PluginCatalog.NameOf(PluginCatalog.CsrEc) : PluginCatalog.NameOf(PluginCatalog.CsrRsa);
+    public string CertificateKeyText => Certificate?.KeyText ?? "-";
     public string StoreText => string.Join(", ", Renewal.StorePlugins.Select(PluginCatalog.NameOf).DefaultIfEmpty("-"));
     public string InstallationText => string.Join(", ", Renewal.InstallationPlugins.Select(PluginCatalog.NameOf).DefaultIfEmpty("-"));
     public string CommandText => WacsCommands.Describe(Renewal);
@@ -225,7 +227,7 @@ public sealed class CertificateItemViewModel : ObservableObject
         {
             issues.Add(new Issue(CheckLevel.Warning,
                 "This renewal uses all bindings of the site. A binding added later becomes part of the next order. " +
-                "Use 'Change host names' to fix the list."));
+                "Use 'Edit' to fix the list."));
         }
 
         if (r.IsIisSource && EffectiveHosts.Count == 0 && r.LastSuccess != null)

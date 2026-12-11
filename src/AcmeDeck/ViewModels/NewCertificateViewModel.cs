@@ -54,6 +54,7 @@ public sealed class NewCertificateViewModel : ObservableObject
     private string? _contactEmail;
     private string? _friendlyName;
     private ValidationMethod _validation = ValidationMethod.SelfHosting;
+    private KeyType _keyType = KeyType.Rsa;
     private bool _acceptTerms;
     private bool _deletePrevious = true;
     private bool _isChecking;
@@ -77,7 +78,8 @@ public sealed class NewCertificateViewModel : ObservableObject
 
         if (edit != null)
         {
-            Title = $"Change host names · {edit.Name}";
+            Title = $"Edit · {edit.Name}";
+            _keyType = edit.Renewal.UsesEcKey ? KeyType.Ec : KeyType.Rsa;
             _validation = string.Equals(edit.Renewal.ValidationPlugin, PluginCatalog.ValidationFileSystem, StringComparison.OrdinalIgnoreCase)
                 ? ValidationMethod.FileSystem
                 : ValidationMethod.SelfHosting;
@@ -89,6 +91,8 @@ public sealed class NewCertificateViewModel : ObservableObject
         else if (takeOver != null)
         {
             Title = $"Take over · {takeOver.Host}";
+            // Keep the key type the other tool used
+            _keyType = takeOver.Certificate?.HasEcKey == true ? KeyType.Ec : KeyType.Rsa;
             SelectedSite = Sites.FirstOrDefault(s => s.Id == takeOver.Site.Id);
             var names = new List<string> { takeOver.Binding.Host };
             names.AddRange(takeOver.Certificate?.DnsNames ?? []);
@@ -183,6 +187,16 @@ public sealed class NewCertificateViewModel : ObservableObject
         set
         {
             SetProperty(ref _validation, value);
+            OnPropertyChanged(nameof(CommandPreview));
+        }
+    }
+
+    public KeyType KeyType
+    {
+        get => _keyType;
+        set
+        {
+            SetProperty(ref _keyType, value);
             OnPropertyChanged(nameof(CommandPreview));
         }
     }
@@ -321,6 +335,7 @@ public sealed class NewCertificateViewModel : ObservableObject
         CommonName = SelectedHosts.Count > 1 ? CommonName : null,
         FriendlyName = string.IsNullOrWhiteSpace(FriendlyName) ? null : FriendlyName.Trim(),
         Validation = Validation,
+        KeyType = KeyType,
         ContactEmail = string.IsNullOrWhiteSpace(ContactEmail) ? null : ContactEmail.Trim(),
     };
 
@@ -383,10 +398,25 @@ public sealed class NewCertificateViewModel : ObservableObject
             {
                 CheckResults.Add(new Issue(CheckLevel.Info, $"This server reaches the internet as {serverIp}."));
             }
-            var results = await Task.WhenAll(hosts.Select(h => OnlineChecks.CheckHostAsync(h, serverIp)));
+            var results = OnlineChecks.RateTogether(await Task.WhenAll(hosts.Select(h => OnlineChecks.CheckHostAsync(h, serverIp))));
             foreach (var r in results)
             {
                 CheckResults.Add(new Issue(r.Level, $"{r.Host}: {r.Message}"));
+            }
+
+            // Only SelfHosting answers through http.sys on port 80, which the probe imitates
+            if (Validation == ValidationMethod.SelfHosting)
+            {
+                var targets = results.Where(r => r.Addresses.Count > 0)
+                    .Select(r => (r.Host, (IReadOnlyList<string>)r.Addresses))
+                    .ToList();
+                if (targets.Count > 0)
+                {
+                    foreach (var p in await Port80Probe.CheckAsync(targets, serverIp))
+                    {
+                        CheckResults.Add(new Issue(p.Level, p.Message));
+                    }
+                }
             }
         }
         finally
@@ -423,9 +453,9 @@ public sealed class NewCertificateViewModel : ObservableObject
                 return new RunOutcome(true, "Validation works. The real certificate can be requested now.");
             }
             var errors = last?.AllErrors.ToList() ?? [];
-            return new RunOutcome(false, errors.Count > 0
+            return new RunOutcome(false, FailureHints.Append(errors.Count > 0
                 ? "The test failed: " + string.Join(" | ", errors)
-                : $"The test failed (exit code {result.ExitCode}). See the output above.");
+                : $"The test failed (exit code {result.ExitCode}). See the output above.", result.Output));
         });
         return Task.CompletedTask;
     }

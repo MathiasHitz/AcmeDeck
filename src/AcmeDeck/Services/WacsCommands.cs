@@ -8,6 +8,12 @@ public enum ValidationMethod
     FileSystem
 }
 
+public enum KeyType
+{
+    Rsa,
+    Ec
+}
+
 public sealed class NewCertificateRequest
 {
     public required long SiteId { get; init; }
@@ -15,6 +21,7 @@ public sealed class NewCertificateRequest
     public string? CommonName { get; init; }
     public string? FriendlyName { get; init; }
     public ValidationMethod Validation { get; init; } = ValidationMethod.SelfHosting;
+    public KeyType KeyType { get; init; } = KeyType.Rsa;
     public string? ContactEmail { get; init; }
 }
 
@@ -59,6 +66,8 @@ public static class WacsCommands
                 args.AddRange(["--validation", "selfhosting"]);
                 break;
         }
+        // Always explicit, so the renewal does not depend on a DefaultCsr in settings.json
+        args.AddRange(["--csr", request.KeyType == KeyType.Ec ? "ec" : "rsa"]);
         args.AddRange(["--store", "certificatestore"]);
         args.AddRange(["--installation", "iis"]);
         args.Add("--accepttos");

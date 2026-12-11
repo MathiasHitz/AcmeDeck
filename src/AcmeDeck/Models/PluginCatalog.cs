@@ -13,6 +13,8 @@ public static class PluginCatalog
     public const string StoreCertificateStore = "e30adc8e-d756-4e16-a6f2-450f784b1a97";
     public const string StoreCentralSsl = "af1f77b6-4e7b-4f96-bba5-c2eeb4d0dd42";
     public const string InstallationIis = "ea6a5be3-f8de-4d27-a6bd-750b619b2ee2";
+    public const string CsrRsa = "b9060d4b-c2d3-49ac-b37f-962e7c3cbe9d";
+    public const string CsrEc = "9aadcf71-5241-4c4f-aee1-bfe3f6be3489";
 
     private static readonly Dictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -38,8 +40,8 @@ public static class PluginCatalog
         ["874a86e4-29c7-4294-9ab6-6908866847a0"] = "One certificate per host",
         ["b7c331d4-d875-453e-b83a-2b537ca12535"] = "One certificate per domain",
         // CSR
-        ["b9060d4b-c2d3-49ac-b37f-962e7c3cbe9d"] = "RSA",
-        ["9aadcf71-5241-4c4f-aee1-bfe3f6be3489"] = "Elliptic curve",
+        [CsrRsa] = "RSA",
+        [CsrEc] = "ECDSA (elliptic curve)",
         // Store
         [StoreCertificateStore] = "Windows certificate store",
         [StoreCentralSsl] = "IIS Central Certificate Store",

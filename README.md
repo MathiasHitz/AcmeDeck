@@ -26,6 +26,8 @@ Certify The Web.
 - **New certificate wizard**: pick an IIS site, tick host names, check, request.
   Always stores an explicit site id and host list, so a binding added later cannot
   sneak into the next order.
+- **Key type**: RSA (default) or ECDSA per certificate, shown in the details together
+  with the key of the certificate currently issued.
 - **Staging test**: runs the full validation against the Let's Encrypt staging
   environment without touching IIS and without counting against rate limits.
 - **IIS bindings view**: every HTTPS binding with the certificate it actually serves.
@@ -44,7 +46,14 @@ Certify The Web.
   certificate with the one win-acme issued last. Certificates that were issued but are
   not in use show as **Not applied** instead of looking valid.
 - **Public DNS check** via DNS over HTTPS, independent of local DNS servers or hosts
-  entries. Detects names that only resolve through a wildcard record at the DNS provider.
+  entries. Detects names that only resolve through a wildcard record at the DNS provider,
+  and flags a name as an error when the other names of the certificate point to this
+  server but it does not.
+- **Port 80 test** before requesting: serves a test file the way win-acme's validation
+  does and fetches it through every public address of each name, so a router that
+  forwards port 80 to a NAS or another server shows up before Let's Encrypt fails.
+- **Failure explanations**: typical Let's Encrypt errors (wrong answer on port 80,
+  connection timeout, DNS problem) are explained in plain words after a failed run.
 - **Notification settings** for win-acme's settings.json with a test e-mail
 - **Log viewer** with a warnings-and-errors filter
 

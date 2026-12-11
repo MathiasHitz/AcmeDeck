@@ -210,6 +210,29 @@
                         </StackPanel>
                     </HeaderedContentControl>
 
+                    <HeaderedContentControl Header="Key type" Style="{StaticResource Field}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Muted}" FontSize="12" Margin="0,2,0,6"
+                                       Text="The kind of key pair the certificate is based on. win-acme creates a new key at every renewal, so this can be changed later without any downside." />
+                            <RadioButton GroupName="KeyType"
+                                         IsChecked="{Binding KeyType, Converter={StaticResource EnumToBool}, ConverterParameter=Rsa}">
+                                <StackPanel>
+                                    <TextBlock Text="RSA (recommended)" FontWeight="SemiBold" />
+                                    <TextBlock Style="{StaticResource Muted}" FontSize="12"
+                                               Text="The most widely supported key type and the default of win-acme (3072 bit unless changed in its settings.json). Works with every browser, client and Windows version." />
+                                </StackPanel>
+                            </RadioButton>
+                            <RadioButton GroupName="KeyType"
+                                         IsChecked="{Binding KeyType, Converter={StaticResource EnumToBool}, ConverterParameter=Ec}">
+                                <StackPanel>
+                                    <TextBlock Text="ECDSA (elliptic curve)" FontWeight="SemiBold" />
+                                    <TextBlock Style="{StaticResource Muted}" FontSize="12"
+                                               Text="Smaller keys with the same security (P-384 unless changed), based on a different mathematical problem than RSA. Supported by all current browsers and by IIS on Windows Server 2016 or later; very old clients may fail to connect." />
+                                </StackPanel>
+                            </RadioButton>
+                        </StackPanel>
+                    </HeaderedContentControl>
+
                     <HeaderedContentControl Header="Friendly name" Style="{StaticResource Field}">
                         <StackPanel>
                             <TextBox Text="{Binding FriendlyName, UpdateSourceTrigger=PropertyChanged}" MinWidth="320"

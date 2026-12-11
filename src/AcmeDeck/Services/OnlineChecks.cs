@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Net.NetworkInformation;
 using System.Text.Json.Nodes;
 using AcmeDeck.Infrastructure;
 
@@ -16,7 +17,7 @@ public enum CheckLevel
     Error
 }
 
-public sealed record DnsCheckResult(string Host, CheckLevel Level, string Message, List<string> Addresses);
+public sealed record DnsCheckResult(string Host, CheckLevel Level, string Message, List<string> Addresses, bool PointsElsewhere = false);
 
 /// <summary>
 /// Checks what the internet sees, not what this server sees. Local resolvers
@@ -27,6 +28,29 @@ public sealed record DnsCheckResult(string Host, CheckLevel Level, string Messag
 public static class OnlineChecks
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+
+    /// <summary>
+    /// True for an address bound to a network adapter of this machine. A server with
+    /// several public addresses leaves the internet through only one of them, the
+    /// others still belong to it.
+    /// </summary>
+    public static bool IsLocalAddress(string address)
+    {
+        if (!IPAddress.TryParse(address, out var ip))
+        {
+            return false;
+        }
+        try
+        {
+            return NetworkInterface.GetAllNetworkInterfaces()
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                .Any(u => u.Address.Equals(ip));
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     public static async Task<string?> GetPublicIPv4Async()
     {
@@ -79,6 +103,28 @@ public static class OnlineChecks
         return (status, addresses, aliases);
     }
 
+    /// <summary>
+    /// A name that points elsewhere is only a warning on its own: inbound traffic
+    /// may arrive through another address than the one this server leaves by.
+    /// When other names of the same order do point to this server, that excuse
+    /// is gone and the odd one out will fail the whole order.
+    /// </summary>
+    public static List<DnsCheckResult> RateTogether(IReadOnlyList<DnsCheckResult> results)
+    {
+        if (!results.Any(r => r.Level == CheckLevel.Ok))
+        {
+            return results.ToList();
+        }
+        return results.Select(r => r.PointsElsewhere
+            ? r with
+            {
+                Level = CheckLevel.Error,
+                Message = r.Message + " The other names point to this server, so this one most likely belongs to another " +
+                          "server and makes the whole certificate fail. Deselect it or fix its DNS record."
+            }
+            : r).ToList();
+    }
+
     public static async Task<DnsCheckResult> CheckHostAsync(string host, string? serverPublicIp)
     {
         try
@@ -95,7 +141,7 @@ public static class OnlineChecks
                 return new DnsCheckResult(host, CheckLevel.Info,
                     $"Resolves to {string.Join(", ", addresses)}{via}. Public IP of this server unknown.", addresses);
             }
-            if (addresses.Contains(serverPublicIp))
+            if (addresses.Contains(serverPublicIp) || addresses.Any(IsLocalAddress))
             {
                 return new DnsCheckResult(host, CheckLevel.Ok,
                     $"Resolves to {string.Join(", ", addresses)}{via}, this server.", addresses);
@@ -107,7 +153,7 @@ public static class OnlineChecks
                 message += " The answer is identical to the zone's wildcard record (*." + ParentDomain(host) +
                            "), so there is probably no dedicated record for this name. Add an A record pointing to this server.";
             }
-            return new DnsCheckResult(host, CheckLevel.Warning, message, addresses);
+            return new DnsCheckResult(host, CheckLevel.Warning, message, addresses, PointsElsewhere: true);
         }
         catch (Exception ex)
         {

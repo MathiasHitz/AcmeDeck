@@ -161,7 +161,7 @@
                                     <WrapPanel Margin="0,12,0,0">
                                         <Button Content="Renew now" Margin="0,0,8,6"
                                                 Command="{Binding DataContext.RenewCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
-                                        <Button Content="Change host names" Margin="0,0,8,6"
+                                        <Button Content="Edit" Margin="0,0,8,6"
                                                 Command="{Binding DataContext.EditCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
                                         <Button Content="Delete" Style="{StaticResource DangerButton}" Margin="0,0,8,6"
                                                 Command="{Binding DataContext.DeleteCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
@@ -185,6 +185,9 @@
                                     </HeaderedContentControl>
                                     <HeaderedContentControl Header="Issuer" Style="{StaticResource Field}">
                                         <TextBlock Text="{Binding Certificate.Issuer, FallbackValue=-, TargetNullValue=-}" />
+                                    </HeaderedContentControl>
+                                    <HeaderedContentControl Header="Key" Style="{StaticResource Field}">
+                                        <TextBlock Text="{Binding CertificateKeyText}" />
                                     </HeaderedContentControl>
                                     <HeaderedContentControl Header="Thumbprint" Style="{StaticResource Field}">
                                         <TextBox Text="{Binding Renewal.LastThumbprint, Mode=OneWay, TargetNullValue=-}"
@@ -230,6 +233,9 @@
                                     </HeaderedContentControl>
                                     <HeaderedContentControl Header="Validation" Style="{StaticResource Field}">
                                         <TextBlock Text="{Binding ValidationText}" />
+                                    </HeaderedContentControl>
+                                    <HeaderedContentControl Header="Key type" Style="{StaticResource Field}">
+                                        <TextBlock Text="{Binding KeyTypeText}" />
                                     </HeaderedContentControl>
                                     <HeaderedContentControl Header="Store" Style="{StaticResource Field}">
                                         <TextBlock Text="{Binding StoreText}" />

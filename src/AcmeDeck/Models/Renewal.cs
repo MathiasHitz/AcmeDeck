@@ -36,6 +36,11 @@ public sealed class Renewal
         !string.IsNullOrWhiteSpace(LastFriendlyName) ? LastFriendlyName :
         !string.IsNullOrWhiteSpace(FriendlyName) ? FriendlyName : Id;
 
+    /// <summary>
+    /// Key type of the next order. Renewals without CSR options use the win-acme default, RSA.
+    /// </summary>
+    public bool UsesEcKey => string.Equals(CsrPlugin, PluginCatalog.CsrEc, StringComparison.OrdinalIgnoreCase);
+
     public bool IsIisSource => string.Equals(SourcePlugin, PluginCatalog.SourceIis, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
