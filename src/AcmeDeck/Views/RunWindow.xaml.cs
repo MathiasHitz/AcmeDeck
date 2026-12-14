@@ -16,6 +16,9 @@ public sealed class RunContext(RunWindow window, string wacsPath, CancellationTo
 
     public void Log(string line) => window.AppendLine(line);
 
+    /// <summary>Progress text next to the busy indicator, e.g. "Certificate 3 of 12".</summary>
+    public void Status(string text) => window.ShowStatus(text);
+
     public Task<WacsRunResult> WacsAsync(IReadOnlyList<string> arguments)
     {
         window.ShowCommand(WacsRunner.FormatCommandLine(wacsPath, arguments));
@@ -66,6 +69,8 @@ public partial class RunWindow : Window
     }
 
     internal void ShowCommand(string command) => Dispatcher.BeginInvoke(() => CommandText.Text = command);
+
+    internal void ShowStatus(string text) => Dispatcher.BeginInvoke(() => RunningText.Text = text);
 
     private async Task StartAsync()
     {

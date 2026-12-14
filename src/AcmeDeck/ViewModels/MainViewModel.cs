@@ -34,6 +34,8 @@ public sealed class MainViewModel : ObservableObject
         CheckDnsCommand = new AsyncRelayCommand(CheckDnsAsync, () => Selected != null);
         TakeOverCommand = new AsyncRelayCommand(p => NewCertificateAsync(null, p as BindingItemViewModel),
             p => p is BindingItemViewModel { CanTakeOver: true } && _environment.WacsFound);
+        TakeOverAllCommand = new AsyncRelayCommand(TakeOverAllAsync,
+            () => _environment.WacsFound && Bindings.Any(b => b.CanTakeOver));
         CheckAllBindingsCommand = new AsyncRelayCommand(CheckAllBindingsAsync);
         RepairTaskCommand = new AsyncRelayCommand(RepairTaskAsync, () => _environment.WacsFound);
         OpenSettingsCommand = new AsyncRelayCommand(OpenSettingsAsync);
@@ -124,6 +126,7 @@ public sealed class MainViewModel : ObservableObject
     public AsyncRelayCommand CheckBindingsCommand { get; }
     public AsyncRelayCommand CheckDnsCommand { get; }
     public AsyncRelayCommand TakeOverCommand { get; }
+    public AsyncRelayCommand TakeOverAllCommand { get; }
     public AsyncRelayCommand CheckAllBindingsCommand { get; }
     public AsyncRelayCommand RepairTaskCommand { get; }
     public AsyncRelayCommand OpenSettingsCommand { get; }
@@ -444,6 +447,23 @@ public sealed class MainViewModel : ObservableObject
                     App.Title, MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }
+    }
+
+    private async Task TakeOverAllAsync()
+    {
+        var viewModel = new TakeOverAllViewModel(_environment, _settings, Bindings.ToList(), Certificates.ToList());
+        new TakeOverAllWindow(viewModel) { Owner = _owner }.ShowDialog();
+        if (viewModel.TakenOver == 0)
+        {
+            return;
+        }
+        await RefreshAsync();
+        SelectedTab = 1;
+        MessageBox.Show(_owner,
+            $"{viewModel.TakenOver} certificate{(viewModel.TakenOver == 1 ? " is" : "s are")} now managed by win-acme.\n\n" +
+            "If they were created with another tool, disable or delete the renewals there now. Otherwise both tools " +
+            "keep renewing and overwrite each other's bindings.",
+            App.Title, MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private async Task RenewAsync()

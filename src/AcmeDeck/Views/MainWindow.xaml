@@ -317,7 +317,11 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Style="{StaticResource Muted}" VerticalAlignment="Center"
                                    Text="All HTTPS bindings with the certificate IIS actually serves. Certificates from other tools or purchased ones show as 'Not managed' and can be taken over by win-acme. 'Not applied' means a renewal exists, but IIS still serves another certificate. Select a row for details." />
-                        <Button Grid.Column="1" Content="Check again" Command="{Binding CheckAllBindingsCommand}" Margin="16,0,0,0" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="Take over all…" Command="{Binding TakeOverAllCommand}" Margin="16,0,0,0"
+                                    ToolTip="Take over all bindings whose certificates are not managed by win-acme in one go" />
+                            <Button Content="Check again" Command="{Binding CheckAllBindingsCommand}" Margin="8,0,0,0" />
+                        </StackPanel>
                     </Grid>
                     <!-- Explanation for the selected binding -->
                     <Border Grid.Row="2" Margin="0,10,0,0" CornerRadius="6" Padding="12,8"

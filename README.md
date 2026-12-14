@@ -32,7 +32,8 @@ Certify The Web.
   environment without touching IIS and without counting against rate limits.
 - **IIS bindings view**: every HTTPS binding with the certificate it actually serves.
   Certificates from other tools or purchased ones can be
-  **taken over** by win-acme with one click.
+  **taken over** by win-acme with one click, or all at once: bindings of a site that
+  share a certificate today get one new certificate together, issued one after the other.
 - **Health checks** on start:
   - wacs.exe running from a user profile folder (Desktop, Downloads)
   - scheduled task missing, disabled, failing or pointing to another wacs.exe
