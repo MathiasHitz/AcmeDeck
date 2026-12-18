@@ -17,6 +17,12 @@ public sealed class TakeOverGroup
     /// <summary>Set when win-acme would issue but leave a binding unchanged.</summary>
     public string? BlockReason { get; init; }
 
+    /// <summary>Bindings of the same name with different capitalization; blocks unless AcmeDeck fixes them first.</summary>
+    public string? CaseConflict { get; init; }
+
+    /// <summary>Bindings of these names with capital letters, changed to lower case if the user agrees.</summary>
+    public List<BindingRename> CaseRenames { get; init; } = [];
+
     /// <summary>Names that are also bound in another site, which gets the certificate for them.</summary>
     public string? Note { get; init; }
 
@@ -99,6 +105,7 @@ public static class TakeOverPlanner
             var shared = names.Where(claimed.ContainsKey).ToList();
             var hosts = names.Except(shared).ToList();
             var block = hosts.Count > 0 ? BlockReason(site, hosts) : null;
+            var caseConflict = hosts.Count > 0 ? CaseConflictReason(site, hosts) : null;
             if (block == null)
             {
                 // A blocked certificate is not issued, so it cannot take names from other sites
@@ -119,6 +126,8 @@ public static class TakeOverPlanner
                 Current = current,
                 KeyType = current?.HasEcKey == true ? KeyType.Ec : KeyType.Rsa,
                 BlockReason = block,
+                CaseConflict = caseConflict,
+                CaseRenames = hosts.Count > 0 ? IisBindingFixer.Plan(site, hosts) : [],
                 Note = shared.Count > 0 ? SharedNote(shared, claimed) : null,
                 IsSharedOnly = hosts.Count == 0,
             });
@@ -140,15 +149,20 @@ public static class TakeOverPlanner
                           e.Renewal.IncludeHosts.Contains(host, StringComparer.OrdinalIgnoreCase) ||
                           (e.Certificate?.DnsNames.Contains(host, StringComparer.OrdinalIgnoreCase) ?? false));
 
-    private static string? BlockReason(IisSite site, IReadOnlyList<string> hosts)
+    private static string? CaseConflictReason(IisSite site, IReadOnlyList<string> hosts)
     {
         foreach (var host in hosts)
         {
             if (site.CaseConflict(host) is { } spellings)
             {
-                return IisSite.CaseConflictText(host, spellings) + " Fix the spelling in IIS Manager first.";
+                return IisSite.CaseConflictText(host, spellings);
             }
         }
+        return null;
+    }
+
+    private static string? BlockReason(IisSite site, IReadOnlyList<string> hosts)
+    {
         var ccs = site.Bindings.FirstOrDefault(b => b.IsHttps && b.UsesCentralCertStore &&
                                                     hosts.Contains(b.Host, StringComparer.OrdinalIgnoreCase));
         return ccs != null

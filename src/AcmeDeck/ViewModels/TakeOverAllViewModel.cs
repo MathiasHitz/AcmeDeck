@@ -22,6 +22,11 @@ public sealed class TakeOverRow : ObservableObject
             _level = CheckLevel.Error;
             _message = group.BlockReason;
         }
+        else if (group.CaseConflict != null)
+        {
+            _level = CheckLevel.Error;
+            _message = group.CaseConflict;
+        }
         else
         {
             _isSelected = !group.IsSharedOnly;
@@ -41,8 +46,42 @@ public sealed class TakeOverRow : ObservableObject
         ? "No certificate"
         : $"{Group.Current.Issuer}\n{(Group.Current.DaysLeft < 0 ? "expired" : $"until {Group.Current.NotAfter:dd.MM.yyyy}")}";
 
+    private bool _fixCapitalization;
+
     /// <summary>Blocked rows and rows already taken over cannot be selected.</summary>
-    public bool CanSelect => Group.BlockReason == null && !Group.IsSharedOnly && !_isDone;
+    public bool CanSelect => Group.BlockReason == null && (Group.CaseConflict == null || _fixCapitalization) &&
+                             !Group.IsSharedOnly && !_isDone;
+
+    /// <summary>The user agreed to lower-case the bindings first, which lifts a capitalization block.</summary>
+    public void SetFixCapitalization(bool fix)
+    {
+        if (_fixCapitalization == fix)
+        {
+            return;
+        }
+        _fixCapitalization = fix;
+        if (Group.CaseConflict != null && Group.BlockReason == null && !_isDone)
+        {
+            if (fix)
+            {
+                SetResult(CheckLevel.Info, "Capitalization is fixed in IIS first: " +
+                                           string.Join(", ", Group.CaseRenames.Select(r => r.Binding.Host).Distinct()) + " → lower case.");
+            }
+            else
+            {
+                SetResult(CheckLevel.Error, Group.CaseConflict);
+            }
+        }
+        OnPropertyChanged(nameof(CanSelect));
+        if (!CanSelect)
+        {
+            IsSelected = false;
+        }
+        else if (fix && Group.CaseConflict != null)
+        {
+            IsSelected = true;
+        }
+    }
 
     public bool IsSelected
     {
@@ -110,6 +149,7 @@ public sealed class TakeOverAllViewModel : ObservableObject
     private bool _acceptTerms;
     private bool _isChecking;
     private string _checkNote = "";
+    private bool _fixCapitalization;
 
     public TakeOverAllViewModel(WacsEnvironment environment, AppSettings settings, IEnumerable<BindingItemViewModel> bindings,
         IReadOnlyList<CertificateItemViewModel> existing)
@@ -118,7 +158,8 @@ public sealed class TakeOverAllViewModel : ObservableObject
         _settings = settings;
         _contactEmail = settings.ContactEmail;
         // Blocked certificates last, they need a fix in IIS first
-        foreach (var group in TakeOverPlanner.Plan(bindings, existing).OrderBy(g => g.BlockReason != null || g.IsSharedOnly))
+        foreach (var group in TakeOverPlanner.Plan(bindings, existing)
+                     .OrderBy(g => g.BlockReason != null || g.CaseConflict != null || g.IsSharedOnly))
         {
             var row = new TakeOverRow(group) { SelectionChanged = OnSelectionChanged };
             Rows.Add(row);
@@ -130,6 +171,34 @@ public sealed class TakeOverAllViewModel : ObservableObject
     }
 
     public ObservableCollection<TakeOverRow> Rows { get; } = [];
+
+    public bool ShowFixCapitalization => Rows.Any(r => r.Group.BlockReason == null && r.Group.CaseRenames.Count > 0 && !r.IsDone);
+
+    public string FixCapitalizationText
+    {
+        get
+        {
+            var count = Rows.Where(r => r.Group.BlockReason == null && !r.IsDone).Sum(r => r.Group.CaseRenames.Count);
+            return $"Change host names with capital letters to lower case in IIS first ({count} binding{(count == 1 ? "" : "s")}; " +
+                   "an IIS configuration backup is made first). Needed for names spelled differently in their bindings.";
+        }
+    }
+
+    public bool FixCapitalization
+    {
+        get => _fixCapitalization;
+        set
+        {
+            if (SetProperty(ref _fixCapitalization, value))
+            {
+                foreach (var row in Rows)
+                {
+                    row.SetFixCapitalization(value);
+                }
+                OnSelectionChanged();
+            }
+        }
+    }
     public Window? Owner { get; set; }
 
     /// <summary>Number of certificates issued, for the caller to refresh and inform.</summary>
@@ -203,6 +272,8 @@ public sealed class TakeOverAllViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedCount));
         OnPropertyChanged(nameof(StartText));
         OnPropertyChanged(nameof(SummaryText));
+        OnPropertyChanged(nameof(ShowFixCapitalization));
+        OnPropertyChanged(nameof(FixCapitalizationText));
     }
 
     /// <summary>
@@ -292,9 +363,14 @@ public sealed class TakeOverAllViewModel : ObservableObject
         var email = ContactEmail;
         var env = _environment;
         var results = new Dictionary<TakeOverRow, RunOutcome>();
+        var renames = FixCapitalization ? rows.SelectMany(r => r.Group.CaseRenames).ToList() : [];
 
         RunWindow.Run(Owner, "Take over certificates", env.WacsPath, async ctx =>
         {
+            if (renames.Count > 0 && await ctx.FixCapitalizationAsync(renames) is { } fixError)
+            {
+                return new RunOutcome(false, fixError);
+            }
             for (var i = 0; i < rows.Count; i++)
             {
                 if (ctx.Token.IsCancellationRequested)
@@ -321,7 +397,12 @@ public sealed class TakeOverAllViewModel : ObservableObject
                     ctx.Log("Failed: " + outcome.Message);
                 }
             }
-            return Summarize(rows, results);
+            var summary = Summarize(rows, results);
+            if (summary.Success && await MainViewModel.EnsureScheduledTaskAsync(ctx, env) is { } taskProblem)
+            {
+                summary = summary with { Message = summary.Message + " " + taskProblem, Level = CheckLevel.Warning };
+            }
+            return summary;
         });
 
         foreach (var (row, outcome) in results)

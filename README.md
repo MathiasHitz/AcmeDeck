@@ -37,12 +37,17 @@ Certify The Web.
 - **Health checks** on start:
   - wacs.exe running from a user profile folder (Desktop, Downloads)
   - scheduled task missing, disabled, failing or pointing to another wacs.exe
+  - Windows service "Task Scheduler" disabled or stopped (some server images ship it
+    that way), with a button to enable it
   - no e-mail notification configured
   - several renewals managing the same certificate or the same host name
   - renewals without site or host filter
   - host names Let's Encrypt will reject (`localhost`, IP addresses, `.local` …)
   - bindings that win-acme leaves unchanged: different capitalization of the same host
     name, or the IIS Central Certificate Store option
+- **Capitalization fix** (opt-in): before requesting, taking over or renewing, host names
+  with capital letters in the IIS bindings of those names are changed to lower case with
+  `appcmd`, after an IIS configuration backup (`appcmd restore backup "AcmeDeck-…"` undoes it).
 - **Binding check**: connects to each HTTPS binding with SNI and compares the served
   certificate with the one win-acme issued last. Certificates that were issued but are
   not in use show as **Not applied** instead of looking valid.
@@ -53,8 +58,13 @@ Certify The Web.
 - **Port 80 test** before requesting: serves a test file the way win-acme's validation
   does and fetches it through every public address of each name, so a router that
   forwards port 80 to a NAS or another server shows up before Let's Encrypt fails.
+- **Renewal saved even if the Task Scheduler is broken**: certificates are created with
+  `--notaskscheduler` and AcmeDeck creates the scheduled task afterwards if it is missing.
+  Otherwise win-acme stops after installing the certificate and never saves the renewal.
 - **Failure explanations**: typical Let's Encrypt errors (wrong answer on port 80,
   connection timeout, DNS problem) are explained in plain words after a failed run.
+- **Filter** above the certificate list, the IIS bindings and the site list of the wizard:
+  every word typed must appear (name, host name, site, status), Escape clears it.
 - **Notification settings** for win-acme's settings.json with a test e-mail
 - **Log viewer** with a warnings-and-errors filter
 

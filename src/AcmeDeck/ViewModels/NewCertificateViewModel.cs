@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Data;
 using AcmeDeck.Infrastructure;
 using AcmeDeck.Models;
 using AcmeDeck.Services;
@@ -58,6 +60,9 @@ public sealed class NewCertificateViewModel : ObservableObject
     private bool _acceptTerms;
     private bool _deletePrevious = true;
     private bool _isChecking;
+    private string _siteFilter = "";
+    private bool _fixCapitalization;
+    private readonly List<Issue> _caseIssues = [];
 
     public NewCertificateViewModel(WacsEnvironment environment, AppSettings settings, List<IisSite> sites,
         List<CertificateItemViewModel> existing, CertificateItemViewModel? edit, BindingItemViewModel? takeOver)
@@ -68,6 +73,12 @@ public sealed class NewCertificateViewModel : ObservableObject
         _edit = edit;
         _takeOver = takeOver;
         Sites = sites.Where(s => s.Bindings.Any(b => b.IsWeb)).ToList();
+        SitesView = new ListCollectionView(Sites)
+        {
+            // The selected site stays visible, otherwise the list would drop the selection
+            Filter = o => o is IisSite s && (s == SelectedSite ||
+                                             TextFilter.Matches(SiteFilter, s.Name, s.Id.ToString(), s.BindingSummary, s.PhysicalPath)),
+        };
         _contactEmail = settings.ContactEmail;
 
         BackCommand = new RelayCommand(() => Step--, () => Step > 0);
@@ -115,8 +126,101 @@ public sealed class NewCertificateViewModel : ObservableObject
     public event Action<bool>? RequestClose;
 
     public List<IisSite> Sites { get; }
+    public ICollectionView SitesView { get; }
+    public bool ShowSiteFilter => Sites.Count > 5;
+
+    /// <summary>Words that must all appear in the site name, id, bindings or path.</summary>
+    public string SiteFilter
+    {
+        get => _siteFilter;
+        set
+        {
+            if (!SetProperty(ref _siteFilter, value ?? ""))
+            {
+                return;
+            }
+            // A selection made before typing would hide the narrowing, so start over
+            if (SelectedSite != null && !TextFilter.Matches(_siteFilter, SelectedSite.Name, SelectedSite.Id.ToString(),
+                    SelectedSite.BindingSummary, SelectedSite.PhysicalPath))
+            {
+                SelectedSite = null;
+            }
+            SitesView.Refresh();
+            var matches = SitesView.Cast<IisSite>().ToList();
+            if (matches.Count == 1 && !string.IsNullOrWhiteSpace(_siteFilter))
+            {
+                SelectedSite = matches[0];
+            }
+            OnPropertyChanged(nameof(SiteFilterInfo));
+        }
+    }
+
+    public string SiteFilterInfo => string.IsNullOrWhiteSpace(SiteFilter) ? "" : $"{SitesView.Cast<object>().Count()} of {Sites.Count}";
     public ObservableCollection<HostOption> HostOptions { get; } = [];
     public ObservableCollection<Issue> CheckResults { get; } = [];
+
+    /// <summary>Bindings of the selected names with capital letters.</summary>
+    public List<BindingRename> CaseRenames => SelectedSite == null ? [] : IisBindingFixer.Plan(SelectedSite, SelectedHosts);
+
+    public bool ShowFixCapitalization => CaseRenames.Count > 0;
+
+    public string FixCapitalizationText
+    {
+        get
+        {
+            var count = CaseRenames.Count;
+            return $"Change the host names of {count} IIS binding{(count == 1 ? "" : "s")} to lower case before requesting " +
+                   "(an IIS configuration backup is made first): " + string.Join(", ", CaseRenames.Select(r => r.Binding.Host).Distinct());
+        }
+    }
+
+    /// <summary>Lower-case the bindings with appcmd before win-acme runs.</summary>
+    public bool FixCapitalization
+    {
+        get => _fixCapitalization;
+        set
+        {
+            if (SetProperty(ref _fixCapitalization, value))
+            {
+                UpdateCaseIssues();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Capitalization findings, kept apart from the other checks so the
+    /// checkbox can switch them between error and info without checking again.
+    /// </summary>
+    private void UpdateCaseIssues()
+    {
+        var index = _caseIssues.Count > 0 ? CheckResults.IndexOf(_caseIssues[0]) : -1;
+        foreach (var issue in _caseIssues)
+        {
+            CheckResults.Remove(issue);
+        }
+        _caseIssues.Clear();
+        foreach (var host in SelectedHosts)
+        {
+            if (SelectedSite?.CaseConflict(host) is { } spellings)
+            {
+                _caseIssues.Add(FixCapitalization
+                    ? new Issue(CheckLevel.Info, $"The bindings for {host} ({string.Join(", ", spellings.Select(s => "'" + s + "'"))}) " +
+                                                 "are changed to lower case before requesting.")
+                    : new Issue(CheckLevel.Error, IisSite.CaseConflictText(host, spellings) +
+                                                  " Tick the option below, or fix the spelling in IIS Manager and check again."));
+            }
+        }
+        if (index < 0 || index > CheckResults.Count)
+        {
+            index = CheckResults.Count(i => i.Level == CheckLevel.Warning && i.Message.Contains("is already part of"));
+        }
+        foreach (var issue in _caseIssues)
+        {
+            CheckResults.Insert(index++, issue);
+        }
+        OnPropertyChanged(nameof(ShowFixCapitalization));
+        OnPropertyChanged(nameof(FixCapitalizationText));
+    }
 
     public bool IsEditMode => _edit != null;
     public bool IsTakeOver => _takeOver != null;
@@ -355,14 +459,8 @@ public sealed class NewCertificateViewModel : ObservableObject
             }
 
             // Differently capitalized bindings of the same name: win-acme issues but does not bind
-            foreach (var host in hosts)
-            {
-                if (SelectedSite?.CaseConflict(host) is { } spellings)
-                {
-                    CheckResults.Add(new Issue(CheckLevel.Error,
-                        IisSite.CaseConflictText(host, spellings) + " Fix the spelling in IIS Manager first, then continue here."));
-                }
-            }
+            _caseIssues.Clear();
+            UpdateCaseIssues();
 
             // win-acme leaves bindings with the Central Certificate Store option untouched
             foreach (var host in SelectedSite?.Bindings
@@ -471,8 +569,14 @@ public sealed class NewCertificateViewModel : ObservableObject
         var env = _environment;
         var previous = _edit != null && DeletePrevious ? _edit.Renewal.Id : null;
 
+        var renames = FixCapitalization ? CaseRenames : [];
+
         var outcome = RunWindow.Run(Owner, Title, env.WacsPath, async ctx =>
         {
+            if (renames.Count > 0 && await ctx.FixCapitalizationAsync(renames) is { } fixError)
+            {
+                return new RunOutcome(false, fixError);
+            }
             var result = await ctx.WacsAsync(WacsCommands.Create(request, id));
             var created = MainViewModel.Evaluate(env, id, 0, result, "The certificate was issued and installed in IIS.");
             if (created.Success && previous != null)
@@ -481,6 +585,10 @@ public sealed class NewCertificateViewModel : ObservableObject
                 ctx.Log("Removing the previous renewal…");
                 await ctx.WacsAsync(WacsCommands.Cancel(previous));
                 created = created with { Message = created.Message + " The previous renewal was removed." };
+            }
+            if (created.Success && await MainViewModel.EnsureScheduledTaskAsync(ctx, env) is { } taskProblem)
+            {
+                created = created with { Message = created.Message + " " + taskProblem, Level = CheckLevel.Warning };
             }
             return created;
         });

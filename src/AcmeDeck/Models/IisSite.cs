@@ -35,7 +35,7 @@ public sealed class IisSite
         $"The bindings for {host} use different capitalization ({string.Join(", ", spellings.Select(s => "'" + s + "'"))}). " +
         "win-acme 2.2.9 compares them case-sensitively at one point and may then leave the HTTPS binding unchanged while " +
         "reporting success. Use the same spelling for all bindings of this name, preferably lower case " +
-        "(host names are not case-sensitive, so this is safe).";
+        "(host names are not case-sensitive, so this is safe). AcmeDeck can do that for you before requesting.";
 
     public override string ToString() => $"{Name} (ID {Id})";
 }
@@ -47,6 +47,11 @@ public sealed class IisBinding
     public required int Port { get; init; }
     public required string Host { get; init; }
     public int SslFlags { get; init; }
+
+    /// <summary>"ip:port:host" exactly as in applicationHost.config.</summary>
+    public string BindingInformation { get; init; } = "";
+
+    public string Information => BindingInformation.Length > 0 ? BindingInformation : $"{IpAddress}:{Port}:{Host}";
 
     public bool IsWeb => Protocol is "http" or "https";
     public bool IsHttps => Protocol == "https";
@@ -90,6 +95,7 @@ public sealed class IisBinding
             Port = port,
             Host = host,
             SslFlags = sslFlags,
+            BindingInformation = bindingInformation,
         };
     }
 }

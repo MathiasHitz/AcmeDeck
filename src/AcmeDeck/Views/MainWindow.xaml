@@ -96,6 +96,17 @@
                         <ColumnDefinition Width="9*" MinWidth="380" />
                     </Grid.ColumnDefinitions>
 
+                    <DockPanel>
+                    <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" MaxWidth="420" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Style="{StaticResource FilterBox}" Tag="Filter by name, host name, site or status"
+                                 Text="{Binding CertificateFilter, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Grid.Column="1" Text="{Binding CertificateFilterInfo}" Style="{StaticResource Muted}"
+                                   VerticalAlignment="Center" Margin="10,0,0,0" />
+                    </Grid>
                     <DataGrid ItemsSource="{Binding Certificates}" SelectedItem="{Binding Selected}"
                               Style="{StaticResource ListGrid}">
                         <DataGrid.Columns>
@@ -109,6 +120,7 @@
                                                 SortMemberPath="NextRenewal" />
                         </DataGrid.Columns>
                     </DataGrid>
+                    </DockPanel>
 
                     <!-- First load -->
                     <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -343,7 +355,18 @@
                             </TextBlock>
                         </Grid>
                     </Border>
-                    <DataGrid x:Name="BindingsGrid" Grid.Row="1" ItemsSource="{Binding Bindings}" Style="{StaticResource ListGrid}">
+                    <DockPanel Grid.Row="1">
+                    <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" MaxWidth="420" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Style="{StaticResource FilterBox}" Tag="Filter by site, host name, issuer or status"
+                                 Text="{Binding BindingFilter, UpdateSourceTrigger=PropertyChanged}" />
+                        <TextBlock Grid.Column="1" Text="{Binding BindingFilterInfo}" Style="{StaticResource Muted}"
+                                   VerticalAlignment="Center" Margin="10,0,0,0" />
+                    </Grid>
+                    <DataGrid x:Name="BindingsGrid" ItemsSource="{Binding Bindings}" Style="{StaticResource ListGrid}">
                         <DataGrid.Columns>
                             <DataGridTemplateColumn Header="Status" Width="130" CellTemplate="{StaticResource StatusCell}"
                                                     SortMemberPath="Level" />
@@ -365,6 +388,7 @@
                             </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
+                    </DockPanel>
                 </Grid>
             </TabItem>
         </TabControl>

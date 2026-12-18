@@ -95,8 +95,8 @@ public sealed class BindingItemViewModel(IisSite site, IisBinding binding) : Obs
             "then update the binding automatically.",
         BindingState.NotApplied when Site.CaseConflict(Binding.Host) is { } spellings =>
             $"The renewal '{_renewal!.Name}' covers {Host}, but IIS serves a different certificate. Likely cause: " +
-            IisSite.CaseConflictText(Binding.Host, spellings) + " Fix the spelling in IIS Manager and select the certificate " +
-            "of the renewal for this binding; 'Renew now' alone does not help.",
+            IisSite.CaseConflictText(Binding.Host, spellings) + " 'Renew now' on the Certificates tab offers to fix the " +
+            "spelling first and then installs the certificate.",
         BindingState.NotApplied =>
             $"The renewal '{_renewal!.Name}' covers {Host}, but IIS serves a different certificate. Select the renewal on the " +
             "Certificates tab and use 'Renew now', or select its certificate for this binding in IIS Manager.",

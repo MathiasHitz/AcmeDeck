@@ -19,6 +19,14 @@ public sealed class RunContext(RunWindow window, string wacsPath, CancellationTo
     /// <summary>Progress text next to the busy indicator, e.g. "Certificate 3 of 12".</summary>
     public void Status(string text) => window.ShowStatus(text);
 
+    /// <summary>Runs another program (e.g. appcmd.exe) with its output in the pane.</summary>
+    public Task<WacsRunResult> RunAsync(string exe, IReadOnlyList<string> arguments) =>
+        WacsRunner.RunAsync(exe, arguments, window.AppendLine, Token);
+
+    /// <summary>Lower-case host names in IIS bindings; null on success, otherwise the reason.</summary>
+    public Task<string?> FixCapitalizationAsync(IReadOnlyList<BindingRename> renames) =>
+        IisBindingFixer.ApplyAsync(renames, RunAsync, Log, IisConfigReader.ReadSites);
+
     public Task<WacsRunResult> WacsAsync(IReadOnlyList<string> arguments)
     {
         window.ShowCommand(WacsRunner.FormatCommandLine(wacsPath, arguments));

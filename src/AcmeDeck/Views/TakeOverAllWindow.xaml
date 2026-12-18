@@ -99,6 +99,12 @@
                 <HeaderedContentControl Header="Contact e-mail" Style="{StaticResource Field}">
                     <TextBox Text="{Binding ContactEmail, UpdateSourceTrigger=PropertyChanged}" Width="340" HorizontalAlignment="Left" />
                 </HeaderedContentControl>
+                <HeaderedContentControl Header="Capitalization" Style="{StaticResource Field}"
+                                        Visibility="{Binding ShowFixCapitalization, Converter={StaticResource BoolToVisibility}}">
+                    <CheckBox IsChecked="{Binding FixCapitalization}">
+                        <TextBlock TextWrapping="Wrap" Text="{Binding FixCapitalizationText}" />
+                    </CheckBox>
+                </HeaderedContentControl>
                 <HeaderedContentControl Header="Terms" Style="{StaticResource Field}">
                     <CheckBox IsChecked="{Binding AcceptTerms}">
                         <TextBlock TextWrapping="Wrap">

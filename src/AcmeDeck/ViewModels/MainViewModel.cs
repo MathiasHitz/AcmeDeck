@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Data;
 using AcmeDeck.Infrastructure;
 using AcmeDeck.Models;
 using AcmeDeck.Services;
@@ -20,6 +22,9 @@ public sealed class MainViewModel : ObservableObject
     private bool _hasLoaded;
     private string _statusText = "";
     private int _selectedTab;
+    private TaskSchedulerUnavailableException? _schedulerDown;
+    private string _certificateFilter = "";
+    private string _bindingFilter = "";
 
     public MainViewModel(Window owner)
     {
@@ -38,11 +43,53 @@ public sealed class MainViewModel : ObservableObject
             () => _environment.WacsFound && Bindings.Any(b => b.CanTakeOver));
         CheckAllBindingsCommand = new AsyncRelayCommand(CheckAllBindingsAsync);
         RepairTaskCommand = new AsyncRelayCommand(RepairTaskAsync, () => _environment.WacsFound);
+        EnableSchedulerCommand = new AsyncRelayCommand(EnableSchedulerAsync);
         OpenSettingsCommand = new AsyncRelayCommand(OpenSettingsAsync);
         OpenLogsCommand = new RelayCommand(OpenLogs, () => Directory.Exists(_environment.LogPath));
         OpenRenewalFileCommand = new RelayCommand(() => OpenInExplorer(Selected?.Renewal.FilePath), () => Selected != null);
         OpenAboutCommand = new RelayCommand(() => new AboutWindow { Owner = _owner }.ShowDialog());
+
+        CertificatesView.Filter = o => o is CertificateItemViewModel c && TextFilter.Matches(CertificateFilter,
+            c.Name, c.HostsText, c.StatusText, string.Join(" ", c.Sites.Select(s => s.Name)));
+        BindingsView.Filter = o => o is BindingItemViewModel b && TextFilter.Matches(BindingFilter,
+            b.SiteName, b.Host, b.Endpoint, b.IssuerText, b.ManagedByText, b.StatusText);
     }
+
+    private ICollectionView CertificatesView => CollectionViewSource.GetDefaultView(Certificates);
+    private ICollectionView BindingsView => CollectionViewSource.GetDefaultView(Bindings);
+
+    /// <summary>Words that must all appear in name, host names, status or site.</summary>
+    public string CertificateFilter
+    {
+        get => _certificateFilter;
+        set
+        {
+            if (SetProperty(ref _certificateFilter, value ?? ""))
+            {
+                CertificatesView.Refresh();
+                OnPropertyChanged(nameof(CertificateFilterInfo));
+            }
+        }
+    }
+
+    public string BindingFilter
+    {
+        get => _bindingFilter;
+        set
+        {
+            if (SetProperty(ref _bindingFilter, value ?? ""))
+            {
+                BindingsView.Refresh();
+                OnPropertyChanged(nameof(BindingFilterInfo));
+            }
+        }
+    }
+
+    public string CertificateFilterInfo => FilterInfo(CertificateFilter, CertificatesView, Certificates.Count);
+    public string BindingFilterInfo => FilterInfo(BindingFilter, BindingsView, Bindings.Count);
+
+    private static string FilterInfo(string filter, ICollectionView view, int total) =>
+        string.IsNullOrWhiteSpace(filter) ? "" : $"{view.Cast<object>().Count()} of {total}";
 
     public ObservableCollection<CertificateItemViewModel> Certificates { get; } = [];
     public ObservableCollection<BindingItemViewModel> Bindings { get; } = [];
@@ -88,7 +135,9 @@ public sealed class MainViewModel : ObservableObject
         ? $"win-acme {_environment.Version} · {_environment.BaseUri.Replace("https://", "").TrimEnd('/')}"
         : "win-acme not found";
 
-    public string TaskText => _task == null
+    public string TaskText => _schedulerDown != null
+        ? "Scheduled task: the Task Scheduler service is not running"
+        : _task == null
         ? "Scheduled task: not found"
         : $"Scheduled task: {_task.State}, last run {(_task.LastRun?.ToString("dd.MM.yyyy HH:mm") ?? "never")} ({_task.LastResultText}), next {(_task.NextRun?.ToString("dd.MM.yyyy HH:mm") ?? "-")}";
 
@@ -129,6 +178,7 @@ public sealed class MainViewModel : ObservableObject
     public AsyncRelayCommand TakeOverAllCommand { get; }
     public AsyncRelayCommand CheckAllBindingsCommand { get; }
     public AsyncRelayCommand RepairTaskCommand { get; }
+    public AsyncRelayCommand EnableSchedulerCommand { get; }
     public AsyncRelayCommand OpenSettingsCommand { get; }
     public RelayCommand OpenLogsCommand { get; }
     public RelayCommand OpenRenewalFileCommand { get; }
@@ -144,9 +194,15 @@ public sealed class MainViewModel : ObservableObject
 
             List<ScheduledTaskInfo> tasks = [];
             string? taskError = null;
+            _schedulerDown = null;
             try
             {
                 tasks = await ScheduledTaskReader.FindWinAcmeTasksAsync();
+            }
+            catch (TaskSchedulerUnavailableException ex)
+            {
+                _schedulerDown = ex;
+                taskError = ex.Message;
             }
             catch (Exception ex)
             {
@@ -155,8 +211,7 @@ public sealed class MainViewModel : ObservableObject
 
             var wacsPath = WacsEnvironment.Locate(_settings.WacsPath, tasks);
             _environment = WacsEnvironment.Load(wacsPath);
-            _task = tasks.FirstOrDefault(t => string.Equals(t.Name, _environment.ExpectedTaskName, StringComparison.OrdinalIgnoreCase))
-                    ?? tasks.FirstOrDefault(t => string.Equals(t.ExecutablePath, wacsPath, StringComparison.OrdinalIgnoreCase));
+            _task = FindTask(tasks, _environment);
 
             string? iisError = null;
             try
@@ -210,6 +265,8 @@ public sealed class MainViewModel : ObservableObject
             OnPropertyChanged(nameof(ConfigText));
             OnPropertyChanged(nameof(HasCertificates));
             OnPropertyChanged(nameof(ShowEmptyState));
+            OnPropertyChanged(nameof(CertificateFilterInfo));
+            OnPropertyChanged(nameof(BindingFilterInfo));
             StatusText = $"{Certificates.Count} certificate{(Certificates.Count == 1 ? "" : "s")} · refreshed {DateTime.Now:HH:mm:ss}";
 
             // Check every certificate's bindings right away, so a certificate that
@@ -261,7 +318,12 @@ public sealed class MainViewModel : ObservableObject
                 "Settings", OpenSettingsCommand));
         }
 
-        if (taskError != null)
+        if (_schedulerDown != null)
+        {
+            Health.Add(new Issue(CheckLevel.Error, _schedulerDown.Message,
+                _schedulerDown.Disabled ? "Enable service" : "Start service", EnableSchedulerCommand));
+        }
+        else if (taskError != null)
         {
             Health.Add(new Issue(CheckLevel.Warning, "The scheduled task could not be checked: " + taskError));
         }
@@ -423,6 +485,12 @@ public sealed class MainViewModel : ObservableObject
         // Refresh both views: the binding list and the per-certificate status
         await Task.WhenAll(Bindings.ToList().Select(b => b.CheckAsync(certificates))
             .Concat(certificates.Select(CheckBindingsAsync)));
+        // Status, issuer and "managed by" are known only now; a filter like "not managed" needs them
+        if (!string.IsNullOrWhiteSpace(BindingFilter))
+        {
+            BindingsView.Refresh();
+            OnPropertyChanged(nameof(BindingFilterInfo));
+        }
     }
 
     private async Task NewCertificateAsync(CertificateItemViewModel? edit, BindingItemViewModel? takeOver)
@@ -482,10 +550,33 @@ public sealed class MainViewModel : ObservableObject
         {
             return;
         }
+        // Bindings with capital letters are left unchanged by win-acme's IIS installation
+        var renames = IisBindingFixer.Plan(item.Sites, item.EffectiveHosts.Concat(item.Certificate?.DnsNames ?? []));
+        if (renames.Count > 0)
+        {
+            var fix = MessageBox.Show(_owner,
+                $"{renames.Count} IIS binding{(renames.Count == 1 ? " uses" : "s use")} capital letters in the host name:\n\n" +
+                string.Join("\n", renames.Select(r => "  " + r.Display)) + "\n\n" +
+                "win-acme 2.2.9 may leave such bindings unchanged, so IIS keeps serving the old certificate. " +
+                "Change them to lower case before renewing? An IIS configuration backup is made first.",
+                App.Title, MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+            if (fix == MessageBoxResult.Cancel)
+            {
+                return;
+            }
+            if (fix == MessageBoxResult.No)
+            {
+                renames = [];
+            }
+        }
         var env = _environment;
         var before = item.Renewal.History.Count;
         RunWindow.Run(_owner, $"Renew {item.Name}", env.WacsPath!, async ctx =>
         {
+            if (renames.Count > 0 && await ctx.FixCapitalizationAsync(renames) is { } fixError)
+            {
+                return new RunOutcome(false, fixError);
+            }
             var result = await ctx.WacsAsync(WacsCommands.Renew(item.Renewal.Id, force: true));
             return Evaluate(env, item.Renewal.Id, before, result, "The certificate was renewed and installed.");
         });
@@ -570,6 +661,84 @@ public sealed class MainViewModel : ObservableObject
                 : new RunOutcome(false, $"win-acme exited with code {result.ExitCode}.");
         });
         await RefreshAsync();
+    }
+
+    /// <summary>
+    /// Sets the Task Scheduler service to start automatically and tries to start it.
+    /// Windows refuses to start a service that was disabled at boot (error 1058)
+    /// until the next restart, even after the start type was changed.
+    /// </summary>
+    private async Task EnableSchedulerAsync()
+    {
+        var disabled = _schedulerDown?.Disabled == true;
+        var answer = MessageBox.Show(_owner,
+            (disabled
+                ? "Set the Windows service 'Task Scheduler' to start automatically and try to start it?\n\n" +
+                  "Windows usually starts a service that was disabled only after the next restart of the server."
+                : "Start the Windows service 'Task Scheduler'?"),
+            App.Title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes);
+        if (answer != MessageBoxResult.Yes)
+        {
+            return;
+        }
+        string? error = null;
+        try
+        {
+            await Task.Run(() => ServiceControl.EnableTaskScheduler(disabled));
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+        await RefreshAsync();
+        if (_schedulerDown == null)
+        {
+            MessageBox.Show(_owner, "The Task Scheduler is running again.", App.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        else if (error != null)
+        {
+            MessageBox.Show(_owner, error, App.Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        else
+        {
+            MessageBox.Show(_owner,
+                "The service is set to start automatically, but Windows only starts it after the next restart of the server.\n\n" +
+                "Restart the server when it suits, then check this window again.",
+                App.Title, MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    internal static ScheduledTaskInfo? FindTask(IEnumerable<ScheduledTaskInfo> tasks, WacsEnvironment env) =>
+        tasks.FirstOrDefault(t => string.Equals(t.Name, env.ExpectedTaskName, StringComparison.OrdinalIgnoreCase))
+        ?? tasks.FirstOrDefault(t => string.Equals(t.ExecutablePath, env.WacsPath, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// New renewals are created with --notaskscheduler, so the scheduled task is
+    /// handled here: if it is missing, win-acme creates it. Returns null when the
+    /// task exists, otherwise a sentence for the result.
+    /// </summary>
+    internal static async Task<string?> EnsureScheduledTaskAsync(RunContext ctx, WacsEnvironment env)
+    {
+        try
+        {
+            if (FindTask(await ScheduledTaskReader.FindWinAcmeTasksAsync(), env) != null)
+            {
+                return null;
+            }
+            ctx.Log("");
+            ctx.Log("Creating the scheduled task for automatic renewals…");
+            await ctx.WacsAsync(WacsCommands.SetupTaskScheduler());
+            if (FindTask(await ScheduledTaskReader.FindWinAcmeTasksAsync(), env) != null)
+            {
+                return null;
+            }
+            return "The renewal is saved, but the scheduled task could not be created, so it is not renewed automatically. " +
+                   "See the output above and the notice in the main window.";
+        }
+        catch (Exception ex)
+        {
+            return "The renewal is saved, but it is not renewed automatically: " + ex.Message;
+        }
     }
 
     private async Task OpenSettingsAsync()

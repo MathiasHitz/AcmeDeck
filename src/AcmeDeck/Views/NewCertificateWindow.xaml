@@ -3,7 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="{Binding Title}" Style="{StaticResource AppWindow}"
         Width="880" Height="660" MinWidth="700" MinHeight="520"
-        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        FocusManager.FocusedElement="{Binding ElementName=SiteFilterBox}">
 
     <Window.Resources>
         <!-- Step label in the header: bold and dark when it is the current step -->
@@ -91,7 +92,17 @@
             <DockPanel Visibility="{Binding Step, Converter={StaticResource StepVisible}, ConverterParameter=0}">
                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource Muted}" Margin="0,0,0,10"
                            Text="Choose the IIS site. The certificate is installed on its HTTPS bindings; missing HTTPS bindings for the selected names are created." />
-                <ListBox ItemsSource="{Binding Sites}" SelectedItem="{Binding SelectedSite}"
+                <Grid DockPanel.Dock="Top" Margin="0,0,0,8" Visibility="{Binding ShowSiteFilter, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" MaxWidth="420" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="SiteFilterBox" Style="{StaticResource FilterBox}" Tag="Filter by site name, host name or path"
+                             Text="{Binding SiteFilter, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Grid.Column="1" Text="{Binding SiteFilterInfo}" Style="{StaticResource Muted}"
+                               VerticalAlignment="Center" Margin="10,0,0,0" />
+                </Grid>
+                <ListBox ItemsSource="{Binding SitesView}" SelectedItem="{Binding SelectedSite}"
                          BorderBrush="{StaticResource BorderBrush}" HorizontalContentAlignment="Stretch">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
@@ -164,6 +175,10 @@
                     <ProgressBar IsIndeterminate="True" Width="120" Height="4" Margin="16,0,0,0" VerticalAlignment="Center"
                                  Visibility="{Binding IsChecking, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
+                <CheckBox DockPanel.Dock="Bottom" IsChecked="{Binding FixCapitalization}" Margin="0,12,0,0"
+                          Visibility="{Binding ShowFixCapitalization, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock TextWrapping="Wrap" Text="{Binding FixCapitalizationText}" />
+                </CheckBox>
                 <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Background="{StaticResource CardBrush}"
                         CornerRadius="4" Padding="12,8">
                     <ScrollViewer VerticalScrollBarVisibility="Auto">

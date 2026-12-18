@@ -75,6 +75,11 @@ public static class WacsCommands
         {
             args.AddRange(["--emailaddress", request.ContactEmail]);
         }
+        // win-acme sets up its scheduled task after the first order. If the Task
+        // Scheduler does not work, that step throws before the renewal is saved:
+        // the certificate is installed but never renewed. AcmeDeck checks and
+        // creates the task itself afterwards (MainViewModel.EnsureScheduledTaskAsync).
+        args.Add("--notaskscheduler");
         return args;
     }
 
@@ -88,7 +93,6 @@ public static class WacsCommands
         var args = Create(request, id, stagingBaseUri);
         ReplaceValue(args, "--store", "none");
         ReplaceValue(args, "--installation", "none");
-        args.Add("--notaskscheduler");
         return args;
     }
 
